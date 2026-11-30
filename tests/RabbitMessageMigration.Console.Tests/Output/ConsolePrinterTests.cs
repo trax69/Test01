@@ -65,4 +65,26 @@ public class ConsolePrinterTests
         Assert.Contains(lines, line => line.Contains("fallo devolución"));
         Assert.DoesNotContain("One or more errors occurred", text);
     }
+
+    // Cuando hay colas correctas y con error, entonces la última línea resume los totales.
+    [Fact]
+    public void Should_print_a_summary_with_succeeded_failed_and_total_migrated()
+    {
+        // Arrange
+        var report = new MigrationReport(
+        [
+            new QueueMigrationEntry("queue1", new QueueMigrationResult(3)),
+        new QueueMigrationEntry("queue2", new QueueMigrationResult(4)),
+        new QueueMigrationEntry("queue3", new QueueMigrationResult(1, new InvalidOperationException("fallo")))
+        ]);
+        var output = new StringWriter();
+        var printer = new ConsolePrinter(output);
+
+        // Act
+        printer.Print(report);
+
+        // Assert
+        var lastLine = output.ToString().Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries).Last();
+        Assert.Equal("Resumen: colas correctas: 2, colas con error: 1, mensajes migrados: 8", lastLine);
+    }
 }

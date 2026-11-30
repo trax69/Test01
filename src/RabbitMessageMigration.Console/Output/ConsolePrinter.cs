@@ -21,6 +21,8 @@ public sealed class ConsolePrinter
                 PrintError(entry.Result.Error);
             }
         }
+
+        PrintSummary(report);
     }
 
     private void PrintError(Exception error)
@@ -36,5 +38,15 @@ public sealed class ConsolePrinter
         }
 
         _output.WriteLine($"  Error: {error.Message}");
+    }
+
+    private void PrintSummary(MigrationReport report)
+    {
+        var succeededQueues = report.Results.Count(entry => entry.Result.IsSuccess);
+        var failedQueues = report.Results.Count - succeededQueues;
+        var migratedMessages = report.Results.Sum(entry => entry.Result.MigratedMessages);
+
+        _output.WriteLine(
+            $"Resumen: colas correctas: {succeededQueues}, colas con error: {failedQueues}, mensajes migrados: {migratedMessages}");
     }
 }
