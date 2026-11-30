@@ -16,6 +16,10 @@ public sealed class ConsolePrinter
         foreach (var entry in report.Results)
         {
             _output.WriteLine($"{entry.QueueName}: {entry.Result.MigratedMessages} mensajes migrados");
+            if (entry.Result.Error is not null)
+            {
+                _output.WriteLine($"  Error: {entry.Result.Error.Message}");
+            }
         }
     }
 }
