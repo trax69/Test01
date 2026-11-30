@@ -18,8 +18,23 @@ public sealed class ConsolePrinter
             _output.WriteLine($"{entry.QueueName}: {entry.Result.MigratedMessages} mensajes migrados");
             if (entry.Result.Error is not null)
             {
-                _output.WriteLine($"  Error: {entry.Result.Error.Message}");
+                PrintError(entry.Result.Error);
             }
         }
+    }
+
+    private void PrintError(Exception error)
+    {
+        if (error is AggregateException aggregate)
+        {
+            foreach (var innerError in aggregate.InnerExceptions)
+            {
+                PrintError(innerError);
+            }
+
+            return;
+        }
+
+        _output.WriteLine($"  Error: {error.Message}");
     }
 }

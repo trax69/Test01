@@ -42,4 +42,27 @@ public class ConsolePrinterTests
         Assert.Contains("2", text);
         Assert.Contains("destino no disponible", text);
     }
+
+    // Cuando el error es un AggregateException, entonces se muestra cada error interno en su propia línea.
+    [Fact]
+    public void When_error_is_aggregate_should_print_each_inner_error_on_its_own_line()
+    {
+        // Arrange
+        var error = new AggregateException(
+            new InvalidOperationException("fallo destino"),
+            new InvalidOperationException("fallo devolución"));
+        var report = new MigrationReport([new QueueMigrationEntry("pedidos", new QueueMigrationResult(2, error))]);
+        var output = new StringWriter();
+        var printer = new ConsolePrinter(output);
+
+        // Act
+        printer.Print(report);
+
+        // Assert
+        var text = output.ToString();
+        var lines = text.Split(Environment.NewLine);
+        Assert.Contains(lines, line => line.Contains("fallo destino"));
+        Assert.Contains(lines, line => line.Contains("fallo devolución"));
+        Assert.DoesNotContain("One or more errors occurred", text);
+    }
 }
