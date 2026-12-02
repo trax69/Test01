@@ -5,10 +5,10 @@ namespace RabbitMessageMigration.Console.Tests.Input;
 
 public class ConsoleMoveRequestReaderTests
 {
-    private static StringReader ValidInput() => new(string.Join(Environment.NewLine,
+    private static StringReader ValidInput(string queues = "pedidos,facturas") => new(string.Join(Environment.NewLine,
         "origen.local", "5672", "usuario1", "clave1", "/",
         "destino.local", "5673", "usuario2", "clave2", "vhost2",
-        "pedidos,facturas"));
+        queues));
 
     // Cuando el usuario responde a todas las preguntas, entonces se construye la petición con esos datos.
     [Fact]
@@ -52,5 +52,19 @@ public class ConsoleMoveRequestReaderTests
         Assert.Equal(1, Regex.Count(text, "Colas"));
         Assert.True(text.LastIndexOf("Origen") < text.IndexOf("Destino"));
         Assert.True(text.LastIndexOf("Destino") < text.IndexOf("Colas"));
+    }
+
+    // Cuando las colas se escriben con espacios alrededor de las comas, entonces se ignoran esos espacios.
+    [Fact]
+    public void When_queues_have_spaces_around_commas_should_trim_them()
+    {
+        // Arrange
+        var reader = new ConsoleMoveRequestReader(ValidInput("  pedidos , facturas  "), new StringWriter());
+
+        // Act
+        var request = reader.Read();
+
+        // Assert
+        Assert.Equal(new[] { "pedidos", "facturas" }, request.Queues);
     }
 }

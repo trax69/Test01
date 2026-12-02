@@ -17,7 +17,7 @@ public sealed class ConsoleMoveRequestReader
     {
         var source = ReadSettings("Origen");
         var destination = ReadSettings("Destino");
-        var queues = Ask("Colas (separadas por comas): ").Split(',');
+        var queues = Ask("Colas (separadas por comas): ").Split(',', StringSplitOptions.TrimEntries);
 
         return new MigrationRequest(source, destination, queues);
     }
