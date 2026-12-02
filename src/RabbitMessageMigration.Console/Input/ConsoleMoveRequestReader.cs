@@ -36,6 +36,7 @@ public sealed class ConsoleMoveRequestReader
     private string Ask(string prompt)
     {
         _output.Write(prompt);
-        return _input.ReadLine()!;
+        return _input.ReadLine()
+            ?? throw new EndOfStreamException("La entrada terminó antes de completar la petición.");
     }
 }

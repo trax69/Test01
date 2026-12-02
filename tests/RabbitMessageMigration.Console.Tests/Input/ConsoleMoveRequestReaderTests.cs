@@ -67,4 +67,24 @@ public class ConsoleMoveRequestReaderTests
         // Assert
         Assert.Equal(new[] { "pedidos", "facturas" }, request.Queues);
     }
+
+    // Cuando la entrada termina antes de completar los datos, entonces se lanza EndOfStreamException.
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(10)]
+    public void When_input_ends_early_should_throw_end_of_stream(int answeredLines)
+    {
+        // Arrange
+        string[] answers =
+        [
+            "origen.local", "5672", "usuario1", "clave1", "/",
+        "destino.local", "5673", "usuario2", "clave2", "vhost2"
+        ];
+        var input = new StringReader(string.Concat(answers.Take(answeredLines).Select(answer => answer + Environment.NewLine)));
+        var reader = new ConsoleMoveRequestReader(input, new StringWriter());
+
+        // Act & Assert
+        Assert.Throws<EndOfStreamException>(() => reader.Read());
+    }
 }
