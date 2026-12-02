@@ -87,4 +87,42 @@ public class ConsoleMoveRequestReaderTests
         // Act & Assert
         Assert.Throws<EndOfStreamException>(() => reader.Read());
     }
+
+    // Cuando el puerto no es válido, entonces se avisa y se vuelve a preguntar.
+    [Theory]
+    [InlineData("abc")]
+    [InlineData("")]
+    [InlineData("0")]
+    [InlineData("65536")]
+    public void When_port_is_invalid_should_warn_and_ask_again(string invalidPort)
+    {
+        // Arrange
+        var input = new StringReader(string.Join(Environment.NewLine,
+            "origen.local", invalidPort, "5672", "usuario1", "clave1", "/",
+            "destino.local", "5673", "usuario2", "clave2", "vhost2",
+            "pedidos"));
+        var output = new StringWriter();
+        var reader = new ConsoleMoveRequestReader(input, output);
+
+        // Act
+        var request = reader.Read();
+
+        // Assert
+        Assert.Equal(5672, request.Source.Port);
+        var text = output.ToString();
+        Assert.Equal(2, Regex.Count(text, "Origen - Puerto"));
+        Assert.Contains("El puerto debe ser un número", text);
+    }
+
+    // Cuando la entrada termina mientras se repite la pregunta del puerto, entonces no se queda en un bucle.
+    [Fact]
+    public void When_input_ends_while_asking_the_port_again_should_throw_end_of_stream()
+    {
+        // Arrange
+        var input = new StringReader(string.Join(Environment.NewLine, "origen.local", "abc"));
+        var reader = new ConsoleMoveRequestReader(input, new StringWriter());
+
+        // Act & Assert
+        Assert.Throws<EndOfStreamException>(() => reader.Read());
+    }
 }

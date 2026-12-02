@@ -2,8 +2,8 @@ namespace RabbitMessageMigration.Core.Configuration;
 
 public sealed class RabbitSettings
 {
-    private const int MinPort = 1;
-    private const int MaxPort = 65535;
+    public const int MinPort = 1;
+    public const int MaxPort = 65535;
     private const string DefaultVhost = "/";
 
     public RabbitSettings(string host, int port, string username, string password, string vhost)

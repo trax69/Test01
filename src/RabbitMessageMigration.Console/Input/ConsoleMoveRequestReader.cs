@@ -25,7 +25,7 @@ public sealed class ConsoleMoveRequestReader
     private RabbitSettings ReadSettings(string side)
     {
         var host = Ask($"{side} - Host: ");
-        var port = int.Parse(Ask($"{side} - Puerto: "));
+        var port = AskPort(side);
         var username = Ask($"{side} - Usuario: ");
         var password = Ask($"{side} - Contraseña: ");
         var vhost = Ask($"{side} - Vhost (vacío = /): ");
@@ -38,5 +38,19 @@ public sealed class ConsoleMoveRequestReader
         _output.Write(prompt);
         return _input.ReadLine()
             ?? throw new EndOfStreamException("La entrada terminó antes de completar la petición.");
+    }
+
+    private int AskPort(string side)
+    {
+        while (true)
+        {
+            var answer = Ask($"{side} - Puerto: ");
+            if (int.TryParse(answer, out var port) && port is >= RabbitSettings.MinPort and <= RabbitSettings.MaxPort)
+            {
+                return port;
+            }
+
+            _output.WriteLine($"El puerto debe ser un número entre {RabbitSettings.MinPort} y {RabbitSettings.MaxPort}.");
+        }
     }
 }
