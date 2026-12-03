@@ -96,4 +96,43 @@ public class ConsoleMigrationAppTests
         Assert.Equal(1, exitCode);
         Assert.Contains("Error: No se pudo conectar", output.ToString());
     }
+
+    // Cuando el usuario cancela la migración, entonces se avisa de la cancelación y se devuelve 2.
+    [Fact]
+    public async Task When_user_cancels_should_say_so_and_return_two()
+    {
+        // Arrange
+        var output = new StringWriter();
+        using var cancellation = new CancellationTokenSource();
+        var app = new ConsoleMigrationApp(ValidInput(), output, (_, token) =>
+        {
+            cancellation.Cancel();
+            token.ThrowIfCancellationRequested();
+            return Task.FromResult(new MigrationReport([]));
+        });
+
+        // Act
+        var exitCode = await app.RunAsync(cancellation.Token);
+
+        // Assert
+        Assert.Equal(2, exitCode);
+        Assert.Contains("Migración cancelada", output.ToString());
+    }
+
+    // Cuando salta una cancelación que el usuario no ha pedido, por ejemplo un tiempo de espera agotado, entonces se muestra como error.
+    [Fact]
+    public async Task When_cancellation_was_not_requested_by_the_user_should_show_it_as_an_error()
+    {
+        // Arrange
+        var output = new StringWriter();
+        var app = new ConsoleMigrationApp(ValidInput(), output,
+            (_, _) => Task.FromException<MigrationReport>(new OperationCanceledException("Tiempo de espera agotado")));
+
+        // Act
+        var exitCode = await app.RunAsync(CancellationToken.None);
+
+        // Assert
+        Assert.Equal(1, exitCode);
+        Assert.Contains("Error: Tiempo de espera agotado", output.ToString());
+    }
 }

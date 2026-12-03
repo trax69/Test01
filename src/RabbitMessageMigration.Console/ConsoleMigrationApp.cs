@@ -9,6 +9,7 @@ public sealed class ConsoleMigrationApp
 {
     private const int SuccessExitCode = 0;
     private const int FailureExitCode = 1;
+    private const int CancelledExitCode = 2;
 
     private readonly TextReader _input;
     private readonly TextWriter _output;
@@ -34,7 +35,12 @@ public sealed class ConsoleMigrationApp
 
             return report.Results.All(entry => entry.Result.IsSuccess) ? SuccessExitCode : FailureExitCode;
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            _output.WriteLine("Migración cancelada. Los mensajes ya movidos siguen en el destino.");
+            return CancelledExitCode;
+        }
+        catch (Exception ex)
         {
             _output.WriteLine($"Error: {ex.Message}");
             return FailureExitCode;
