@@ -1,3 +1,123 @@
+# RabbitMessageMigration
+
+Herramienta de consola en .NET que mueve los mensajes de una o varias colas de un RabbitMQ (origen) a las colas del mismo nombre en otro (destino). Un mensaje solo se borra del origen cuando el destino confirma que lo ha recibido.
+
+## Requisitos
+
+- SDK de .NET 10.
+- Acceso por AMQP (sin TLS) a los dos brokers.
+- Docker, solo para los tests de integración y para probar la herramienta en local.
+
+## Cómo se usa
+
+1. Comprueba que las colas que quieres migrar **ya existen en el destino**, con el mismo nombre. La herramienta no las crea.
+2. Desde la raíz del repositorio, ejecuta:
+
+   ```powershell
+   dotnet run --project src/RabbitMessageMigration.Console
+   ```
+
+3. Contesta las preguntas, primero las del origen y después las del destino:
+
+   | Dato | Valores admitidos |
+   |---|---|
+   | Host | obligatorio |
+   | Puerto | número entre 1 y 65535 (el habitual de AMQP es 5672) |
+   | Usuario | obligatorio |
+   | Contraseña | obligatoria |
+   | Vhost | vacío para usar `/`; no puede ser solo espacios |
+   | Colas | uno o varios nombres separados por comas, sin vacíos ni repetidos |
+
+   Si un dato no es válido, se avisa y se vuelve a preguntar solo ese dato. Si el origen y el destino son el mismo broker (mismo host, puerto y vhost), se muestra un error y el programa termina.
+
+Ejemplo, en el que la cola `facturas` no existe en el destino:
+
+```text
+Origen - Host: 127.0.0.1
+Origen - Puerto: 5672
+Origen - Usuario: guest
+Origen - Contraseña: guest
+Origen - Vhost (vacío = /):
+Destino - Host: 127.0.0.1
+Destino - Puerto: 5673
+Destino - Usuario: guest
+Destino - Contraseña: guest
+Destino - Vhost (vacío = /):
+Colas (separadas por comas): pedidos,facturas
+pedidos: 3 mensajes migrados
+facturas: 0 mensajes migrados
+  Error: RabbitMQ devolvió el mensaje de la cola 'facturas': 312 NO_ROUTE.
+Resumen: colas correctas: 1, colas con error: 1, mensajes migrados: 3
+```
+
+Las colas se migran en el orden indicado. Si una falla, se detiene esa cola y se continúa con las demás. El mensaje que falló se queda en el origen, así que se puede corregir la causa y volver a ejecutar la herramienta.
+
+Con **Ctrl+C** durante las preguntas, el programa se cierra sin haber movido nada. Durante la migración, se termina el mensaje en curso y se detiene; los mensajes ya movidos siguen en el destino.
+
+### Probarla en local
+
+```powershell
+docker run -d --name rabbit-origen -p 5672:5672 -p 15672:15672 rabbitmq:4-alpine
+docker run -d --name rabbit-destino -p 5673:5672 -p 15673:15672 rabbitmq:4-alpine
+```
+
+Cuando hayan arrancado (unos segundos), activa la web de administración:
+
+```powershell
+docker exec rabbit-origen rabbitmq-plugins enable rabbitmq_management
+docker exec rabbit-destino rabbitmq-plugins enable rabbitmq_management
+```
+
+En http://127.0.0.1:15672 (origen) y http://127.0.0.1:15673 (destino), con usuario y contraseña `guest`, se pueden crear las colas y publicar mensajes. Para borrar los contenedores:
+
+```powershell
+docker rm -f -v rabbit-origen rabbit-destino
+```
+
+## Códigos de salida
+
+| Código | Significado |
+|---|---|
+| `0` | Todas las colas se migraron sin errores. |
+| `1` | Alguna cola terminó con error, o la migración no se pudo ejecutar (origen y destino iguales, fallo de conexión, entrada incompleta u otro error). |
+| `2` | La migración se canceló con Ctrl+C. |
+
+## Límites conocidos
+
+**Pueden dejar la herramienta esperando**
+
+- Si el destino bloquea las publicaciones, por ejemplo por una alarma de memoria, la herramienta espera sin límite de tiempo la confirmación del mensaje en curso, y Ctrl+C no la interrumpe. Hay que esperar a que el broker se desbloquee o cerrar el terminal.
+
+**Pueden duplicar mensajes**
+
+- Si el destino confirma un mensaje pero falla la confirmación en el origen, el mensaje queda en los dos.
+- Si el canal o la conexión con el destino se cierran después de que reciba el mensaje y antes de que llegue su confirmación, el mensaje vuelve al origen y puede estar también en el destino.
+
+**Qué se migra**
+
+- De cada cola se mueven, como máximo, tantos mensajes como había listos al empezar con ella. Los que otro consumidor tenga sin confirmar no se cuentan.
+- Los mensajes llegan publicados en el exchange por defecto, con el nombre de la cola como routing key; no se conservan el exchange ni la routing key originales.
+- No se copian `CorrelationId`, `ReplyTo`, `Priority`, `ContentEncoding`, `Expiration`, `Timestamp`, `Type`, `AppId` ni `UserId`. Las cabeceras con valor `null` se descartan.
+- Un mensaje mayor que el tamaño máximo admitido por el destino detiene su cola.
+
+**Uso**
+
+- La contraseña se ve en pantalla mientras se escribe.
+- No se admiten conexiones con TLS (`amqps`).
+- No se pueden indicar colas con comas en el nombre ni con espacios al principio o al final.
+- No se detecta que dos nombres distintos apunten al mismo broker (por ejemplo, `localhost` y `127.0.0.1`).
+- Al cancelar no se muestra el informe, así que no se ve cuántos mensajes se llegaron a mover.
+- Si no se puede conectar, el mensaje de error no indica cuál de los dos brokers ha fallado ni el motivo.
+- La migración va mensaje a mensaje, esperando cada confirmación, por lo que es lenta con muchos mensajes o con brokers remotos.
+
+## Tests
+
+```powershell
+dotnet test RabbitMessageMigration.slnx
+```
+
+Los tests de integración necesitan Docker en marcha.
+
 ## Decisiones de diseño
 
 ### Vhost de `RabbitSettings`
@@ -82,8 +202,9 @@
 
 ### Publicación en el destino
 
-- **Decisión:** se publica en el exchange por defecto (`""`) con el nombre de la cola como routing key, con `mandatory` y confirmaciones del publicador activados, y no se pasa al siguiente mensaje hasta que RabbitMQ confirma el actual. Si RabbitMQ devuelve el mensaje (`312 NO_ROUTE`, porque la cola no existe) o lo rechaza, el envío falla y se aplica la política ante un fallo: el mensaje vuelve al origen y esa cola se detiene. La herramienta no crea colas en el destino.
-- **Cómo se aplica:** las confirmaciones se gestionan a mano, con los eventos de retorno y de confirmación del canal, sin el seguimiento automático del cliente.
+- **Decisión:** se publica en el exchange por defecto (`""`) con el nombre de la cola como routing key, con `mandatory` y confirmaciones del publicador activados, y no se pasa al siguiente mensaje hasta que RabbitMQ confirma el actual. Si RabbitMQ devuelve el mensaje (`312 NO_ROUTE`, porque la cola no existe) o lo rechaza, o si el canal o la conexión se cierran antes de confirmarlo, el envío falla y se aplica la política ante un fallo: el mensaje vuelve al origen y esa cola se detiene. La herramienta no crea colas en el destino.
+- **Cómo se aplica:** las confirmaciones se gestionan a mano, con los eventos de retorno, de confirmación y de cierre del canal, sin el seguimiento automático del cliente.
+- **Cierre antes de confirmar:** cuando el canal se cierra, la confirmación ya no va a llegar, así que hay que atender el evento de cierre para no esperarla para siempre. Comprobado: al publicar un mensaje mayor que el tamaño máximo del broker (`406 PRECONDITION_FAILED`) y cuando el broker fuerza el cierre de la conexión (`320 CONNECTION_FORCED`), el envío falla.
 - **Motivo:**
   - Comprobado en RabbitMQ 4.4.1: publicar en una cola que no existe no da error, ni siquiera con confirmaciones activadas, porque RabbitMQ confirma lo que descarta. Sin `mandatory`, `QueueMigration` daría el mensaje por migrado y lo confirmaría (borraría) en el origen. Con `mandatory`, el mensaje no enrutable vuelve con `312 NO_ROUTE` y el canal sigue abierto.
   - Migrado significa publicado en el destino, y solo la confirmación del publicador lo garantiza.
@@ -91,11 +212,13 @@
 - **Alternativa descartada:** crear la cola si no existe. AMQP no permite leer los argumentos de la cola de origen (tipo, TTL, dead-letter...), y la cola creada podría no ser equivalente a la original.
 - **Alternativa descartada:** comprobar antes con una declaración pasiva. Solo protege en el instante de la comprobación y, si la cola no existe, RabbitMQ cierra el canal.
 - **Alternativa descartada:** el seguimiento automático de confirmaciones del cliente. Es más sencillo, pero altera las cabeceras de los mensajes.
-- **Límite conocido:** esperar la confirmación de cada mensaje es más lento. En local cuesta unos 0,3 ms por mensaje; con un broker remoto, al menos un viaje de ida y vuelta por mensaje.
+- **Límite conocido:** abrir un canal y esperar la confirmación por cada mensaje hace la migración más lenta, sobre todo con un broker remoto.
+- **Límite conocido:** la espera de la confirmación no tiene tiempo máximo. Si el destino bloquea las publicaciones (comprobado con una alarma de memoria), la herramienta espera mientras dure el bloqueo, y la cancelación no la interrumpe porque la publicación no recibe el token (ver "Significado de cancelar").
+- **Límite conocido:** si el cierre llega después de que el destino haya recibido el mensaje y antes de su confirmación, el mensaje puede quedar en las dos colas.
 
 ### Conexiones y canales
 
-- **Decisión:** una conexión por broker (origen y destino) y, por cada cola, un canal de origen y uno de destino. El adaptador conserva los canales de la cola en curso y los sustituye por otros nuevos cuando se le pide otra cola o cuando un canal se ha cerrado por un error. Cada mensaje se confirma o se devuelve siempre por el canal que lo entregó. La conexión se crea sin reconexión automática: si se pierde, las operaciones fallan y se aplica la política ante un fallo.
+- **Decisión:** una conexión por broker (origen y destino). En el origen, un canal por cola: el adaptador conserva el de la cola en curso y lo sustituye por otro nuevo cuando se le pide otra cola o cuando se ha cerrado por un error. Cada mensaje se confirma o se devuelve siempre por el canal que lo entregó. En el destino, un canal por mensaje, de modo que los eventos de retorno, confirmación y cierre pertenecen a un único envío. La conexión se crea sin reconexión automática: si se pierde, las operaciones fallan y se aplica la política ante un fallo.
 - **Motivo:**
   - Comprobado en RabbitMQ 4.4.1: consultar o leer una cola que no existe (`QueueDeclarePassive`, `BasicGet`) hace que RabbitMQ cierre el canal con `404 NOT_FOUND`, y cualquier operación posterior en ese canal lanza `AlreadyClosedException`. Con un canal compartido, una cola inexistente haría fallar a todas las siguientes, y la política ante un fallo dice que las demás colas continúan.
   - También cierran el canal (comprobado) confirmar un delivery tag desconocido y publicar con un `user_id` distinto del usuario conectado; en los dos casos con `406 PRECONDITION_FAILED`.
@@ -103,7 +226,7 @@
   - Al cerrarse un canal, RabbitMQ devuelve a su cola los mensajes sin confirmar (comprobado: vuelven con `Redelivered` a `true`). Es lo que ya asume la política ante un fallo.
   - El cliente de .NET reconecta por defecto, pero los delivery tags empiezan de nuevo en cada canal. Tras una reconexión silenciosa, confirmar con un tag antiguo podría afectar a otro mensaje y perderlo.
 - **Alternativa descartada:** un único canal para toda la migración.
-- **Alternativa descartada:** un canal por operación. El delivery tag solo vale en el canal que entregó el mensaje.
+- **Alternativa descartada:** un canal por operación en el origen. El delivery tag solo vale en el canal que entregó el mensaje.
 
 ### Propiedades del mensaje
 
@@ -113,3 +236,15 @@
   - Una cabecera con valor `null` no cabe en `MessageProperties.Headers`, que es un `IDictionary<string, object>`.
   - RabbitMQ cierra el canal (`406 PRECONDITION_FAILED`) si el `user_id` de un mensaje publicado no coincide con el usuario conectado, y copiarlo haría fallar la migración.
 - **Límite conocido:** los mensajes que dependan de las propiedades que no se copian (por ejemplo `CorrelationId` o `ReplyTo`) las perderán al migrar.
+
+### Entrada por consola
+
+- **Decisión:** cada dato no válido (host, usuario o contraseña vacíos, puerto fuera de rango, vhost con solo espacios, lista de colas incorrecta) se avisa y se vuelve a preguntar por separado. Que el origen y el destino sean el mismo broker termina el programa. Si la entrada se acaba antes de completar las preguntas, se lanza `EndOfStreamException`.
+- **Motivo:** son once preguntas, y perder todas las respuestas por un Enter de más obliga a empezar de nuevo. La excepción al final de la entrada evita que las repeticiones se conviertan en un bucle sin fin.
+- **Cómo se aplica:** las reglas de la lista de colas las sigue decidiendo `MigrationRequest`; la consola solo vuelve a preguntar cuando la excepción señala ese parámetro. Las de los datos de conexión se comprueban en la consola y también en `RabbitSettings`.
+
+### Errores y cancelación en la consola
+
+- **Decisión:** `ConsoleMigrationApp` muestra los errores como un mensaje y devuelve un código de salida (ver "Códigos de salida"). Solo se informa de una cancelación cuando la ha pedido quien usa la herramienta; cualquier otra `OperationCanceledException` que llegue hasta la aplicación se muestra como error. Ctrl+C se intercepta a partir del inicio de la migración.
+- **Motivo:** un tiempo de espera agotado no es una cancelación voluntaria, y presentarlo como tal ocultaría el fallo. Mientras se contestan las preguntas no hay nada que proteger, así que Ctrl+C cierra el programa como en cualquier consola.
+- **Cómo se aplica:** `ConsoleMigrationApp` recibe la migración como una función, para poder probar el flujo sin RabbitMQ. `Program.cs` es el que conecta con los brokers.

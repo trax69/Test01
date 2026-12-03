@@ -5,6 +5,10 @@ namespace RabbitMessageMigration.RabbitMq.IntegrationTests;
 
 public class RabbitQueueDestinationTests : IClassFixture<RabbitMqFixture>
 {
+    // El tamaño máximo por defecto de RabbitMQ 4 es de 16 MiB; https://www.rabbitmq.com/docs/limits#per-node `max_message_size`
+    private const int OverDefaultMaxMessageSize = 17 * 1024 * 1024;
+    private static readonly TimeSpan MaxWaitForFailure = TimeSpan.FromSeconds(30);
+
     private readonly RabbitMqFixture _rabbit;
 
     public RabbitQueueDestinationTests(RabbitMqFixture rabbit)
@@ -91,5 +95,23 @@ public class RabbitQueueDestinationTests : IClassFixture<RabbitMqFixture>
         // Act & Assert
         await Assert.ThrowsAsync<InvalidOperationException>(
             () => destination.SendMessageAsync("no-existe-" + Guid.NewGuid().ToString("N"), message, CancellationToken.None));
+    }
+
+    // Cuando el broker cierra el canal en lugar de confirmar, entonces SendMessageAsync falla en lugar de quedarse esperando.
+    [Fact]
+    public async Task When_broker_closes_the_channel_should_throw_instead_of_waiting_forever()
+    {
+        // Arrange
+        var queue = await _rabbit.CreateQueueAsync();
+        await using var connection = await RabbitConnector.ConnectAsync(_rabbit.Settings);
+        var destination = new RabbitQueueDestination(connection);
+        var tooLargeMessage = new ReceivedMessage(new byte[OverDefaultMaxMessageSize]);
+
+        // Act
+        var send = destination.SendMessageAsync(queue, tooLargeMessage, CancellationToken.None);
+
+        // Assert
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => send.WaitAsync(MaxWaitForFailure));
+        Assert.Contains("406", error.Message);
     }
 }

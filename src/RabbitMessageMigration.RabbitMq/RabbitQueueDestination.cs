@@ -40,6 +40,13 @@ public sealed class RabbitQueueDestination : IMessageDestination
             confirmation.TrySetResult();
             return Task.CompletedTask;
         };
+        // Si el canal o la conexión se cierran, la confirmación ya no llegará.
+        channel.ChannelShutdownAsync += (_, args) =>
+        {
+            confirmation.TrySetException(new InvalidOperationException(
+                $"RabbitMQ cerró el canal sin confirmar el mensaje de la cola '{queueName}': {args.ReplyCode} {args.ReplyText}."));
+            return Task.CompletedTask;
+        };
 
         await channel.BasicPublishAsync(
             "", queueName, mandatory: true, RabbitMessageMapper.ToBasicProperties(message.Properties), message.Body, cancellationToken);
