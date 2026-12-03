@@ -125,4 +125,23 @@ public class ConsoleMoveRequestReaderTests
         // Act & Assert
         Assert.Throws<EndOfStreamException>(() => reader.Read());
     }
+
+    // Cuando el vhost se deja vacío, entonces se usa el vhost por defecto sin volver a preguntar.
+    [Fact]
+    public void When_vhost_is_empty_should_use_the_default_vhost()
+    {
+        // Arrange
+        var input = new StringReader(string.Join(Environment.NewLine,
+            "origen.local", "5672", "usuario1", "clave1", "",
+            "destino.local", "5673", "usuario2", "clave2", "",
+            "pedidos"));
+        var reader = new ConsoleMoveRequestReader(input, new StringWriter());
+
+        // Act
+        var request = reader.Read();
+
+        // Assert
+        Assert.Equal("/", request.Source.Vhost);
+        Assert.Equal("/", request.Destination.Vhost);
+    }
 }
