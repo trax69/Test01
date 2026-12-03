@@ -23,7 +23,7 @@ public sealed class RabbitSettings
         Username = username;
         Password = password;
         Port = port;
-        Host = host;
+        Host = host.Trim();
         Vhost = vhost;
     }
 
