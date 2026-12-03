@@ -26,10 +26,18 @@ public sealed class ConsoleMigrationApp
 
     public async Task<int> RunAsync(CancellationToken cancellationToken)
     {
-        var request = new ConsoleMoveRequestReader(_input, _output).Read();
-        var report = await _migrate(request, cancellationToken);
-        new ConsolePrinter(_output).Print(report);
+        try
+        {
+            var request = new ConsoleMoveRequestReader(_input, _output).Read();
+            var report = await _migrate(request, cancellationToken);
+            new ConsolePrinter(_output).Print(report);
 
-        return report.Results.All(entry => entry.Result.IsSuccess) ? SuccessExitCode : FailureExitCode;
+            return report.Results.All(entry => entry.Result.IsSuccess) ? SuccessExitCode : FailureExitCode;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _output.WriteLine($"Error: {ex.Message}");
+            return FailureExitCode;
+        }
     }
 }

@@ -53,4 +53,47 @@ public class ConsoleMigrationAppTests
         Assert.Equal(1, exitCode);
         Assert.Contains("Error: fallo", output.ToString());
     }
+
+    // Cuando la petición no es válida, entonces se muestra el error, no se migra nada y se devuelve 1.
+    [Fact]
+    public async Task When_request_is_invalid_should_show_the_error_and_not_migrate()
+    {
+        // Arrange
+        var input = new StringReader(string.Join(Environment.NewLine,
+            "origen.local", "5672", "usuario1", "clave1", "/",
+            "origen.local", "5672", "usuario2", "clave2", "/",
+            "pedidos"));
+        var output = new StringWriter();
+        var migrationCalled = false;
+        var app = new ConsoleMigrationApp(input, output, (_, _) =>
+        {
+            migrationCalled = true;
+            return Task.FromResult(new MigrationReport([]));
+        });
+
+        // Act
+        var exitCode = await app.RunAsync(CancellationToken.None);
+
+        // Assert
+        Assert.Equal(1, exitCode);
+        Assert.False(migrationCalled);
+        Assert.Contains("Error: El origen y el destino no pueden apuntar al mismo broker.", output.ToString());
+    }
+
+    // Cuando la migración falla antes de dar un informe, por ejemplo porque no conecta, entonces se muestra el error y se devuelve 1.
+    [Fact]
+    public async Task When_migration_throws_should_show_the_error_and_return_one()
+    {
+        // Arrange
+        var output = new StringWriter();
+        var app = new ConsoleMigrationApp(ValidInput(), output,
+            (_, _) => Task.FromException<MigrationReport>(new InvalidOperationException("No se pudo conectar")));
+
+        // Act
+        var exitCode = await app.RunAsync(CancellationToken.None);
+
+        // Assert
+        Assert.Equal(1, exitCode);
+        Assert.Contains("Error: No se pudo conectar", output.ToString());
+    }
 }
