@@ -144,4 +144,76 @@ public class ConsoleMoveRequestReaderTests
         Assert.Equal("/", request.Source.Vhost);
         Assert.Equal("/", request.Destination.Vhost);
     }
+
+    // Cuando un dato no es válido, entonces se avisa y se vuelve a preguntar solo ese dato.
+    [Theory]
+    [InlineData(0, "", "Origen - Host", "El host es obligatorio.")]
+    [InlineData(0, "   ", "Origen - Host", "El host es obligatorio.")]
+    [InlineData(2, "", "Origen - Usuario", "El usuario es obligatorio.")]
+    [InlineData(3, "", "Origen - Contraseña", "La contraseña es obligatoria.")]
+    [InlineData(4, "   ", "Origen - Vhost", "El vhost no puede ser solo espacios")]
+    public void When_an_answer_is_invalid_should_warn_and_ask_only_that_one_again(
+        int position, string invalidAnswer, string prompt, string warning)
+    {
+        // Arrange
+        List<string> answers =
+        [
+            "origen.local", "5672", "usuario1", "clave1", "/",
+        "destino.local", "5673", "usuario2", "clave2", "vhost2",
+        "pedidos"
+        ];
+        answers.Insert(position, invalidAnswer);
+        var output = new StringWriter();
+        var reader = new ConsoleMoveRequestReader(new StringReader(string.Join(Environment.NewLine, answers)), output);
+
+        // Act
+        var request = reader.Read();
+
+        // Assert
+        Assert.Equal("origen.local", request.Source.Host);
+        Assert.Equal("usuario1", request.Source.Username);
+        Assert.Equal("clave1", request.Source.Password);
+        Assert.Equal("/", request.Source.Vhost);
+        var text = output.ToString();
+        Assert.Equal(2, Regex.Count(text, prompt));
+        Assert.Contains(warning, text);
+    }
+
+    // Cuando la lista de colas no es válida, entonces se avisa y se vuelven a preguntar solo las colas.
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    [InlineData("pedidos,")]
+    [InlineData("pedidos,pedidos")]
+    public void When_queues_are_invalid_should_warn_and_ask_only_them_again(string invalidQueues)
+    {
+        // Arrange
+        var input = new StringReader(string.Join(Environment.NewLine,
+            "origen.local", "5672", "usuario1", "clave1", "/",
+            "destino.local", "5673", "usuario2", "clave2", "vhost2",
+            invalidQueues, "pedidos,facturas"));
+        var output = new StringWriter();
+        var reader = new ConsoleMoveRequestReader(input, output);
+
+        // Act
+        var request = reader.Read();
+
+        // Assert
+        Assert.Equal(new[] { "pedidos", "facturas" }, request.Queues);
+        var text = output.ToString();
+        Assert.Equal(2, Regex.Count(text, "Colas"));
+        Assert.Equal(1, Regex.Count(text, "Origen - Host"));
+        Assert.Contains("Escribe al menos una cola", text);
+    }
+
+    // Cuando la entrada termina mientras se repite la pregunta de las colas, entonces no se queda en un bucle.
+    [Fact]
+    public void When_input_ends_while_asking_the_queues_again_should_throw_end_of_stream()
+    {
+        // Arrange
+        var reader = new ConsoleMoveRequestReader(ValidInput("pedidos,"), new StringWriter());
+
+        // Act & Assert
+        Assert.Throws<EndOfStreamException>(() => reader.Read());
+    }
 }

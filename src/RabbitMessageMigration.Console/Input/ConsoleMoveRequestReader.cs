@@ -6,6 +6,7 @@ public sealed class ConsoleMoveRequestReader
 {
     private readonly TextReader _input;
     private readonly TextWriter _output;
+    private const string QueuesParameterName = "queues";
 
     public ConsoleMoveRequestReader(TextReader input, TextWriter output)
     {
@@ -17,18 +18,36 @@ public sealed class ConsoleMoveRequestReader
     {
         var source = ReadSettings("Origen");
         var destination = ReadSettings("Destino");
-        var queues = Ask("Colas (separadas por comas): ").Split(',', StringSplitOptions.TrimEntries);
 
-        return new MigrationRequest(source, destination, queues);
+        return AskRequest(source, destination);
+    }
+
+    private MigrationRequest AskRequest(RabbitSettings source, RabbitSettings destination)
+    {
+        while (true)
+        {
+            var queues = Ask("Colas (separadas por comas): ").Split(',', StringSplitOptions.TrimEntries);
+            try
+            {
+                return new MigrationRequest(source, destination, queues);
+            }
+            catch (ArgumentException ex) when (ex.ParamName == QueuesParameterName)
+            {
+                _output.WriteLine("Escribe al menos una cola, sin nombres vacíos ni repetidos.");
+            }
+        }
     }
 
     private RabbitSettings ReadSettings(string side)
     {
-        var host = Ask($"{side} - Host: ");
+        var host = AskRequired($"{side} - Host: ", "El host es obligatorio.");
         var port = AskPort(side);
-        var username = Ask($"{side} - Usuario: ");
-        var password = Ask($"{side} - Contraseña: ");
-        var vhost = Ask($"{side} - Vhost (vacío = /): ");
+        var username = AskRequired($"{side} - Usuario: ", "El usuario es obligatorio.");
+        var password = AskRequired($"{side} - Contraseña: ", "La contraseña es obligatoria.");
+        var vhost = AskUntil(
+            $"{side} - Vhost (vacío = /): ",
+            IsValidVhost,
+            "El vhost no puede ser solo espacios; déjalo vacío para usar /.");
 
         return new RabbitSettings(host, port, username, password, vhost);
     }
@@ -52,5 +71,29 @@ public sealed class ConsoleMoveRequestReader
 
             _output.WriteLine($"El puerto debe ser un número entre {RabbitSettings.MinPort} y {RabbitSettings.MaxPort}.");
         }
+    }
+
+    private string AskUntil(string prompt, Func<string, bool> isValid, string warning)
+    {
+        while (true)
+        {
+            var answer = Ask(prompt);
+            if (isValid(answer))
+            {
+                return answer;
+            }
+
+            _output.WriteLine(warning);
+        }
+    }
+
+    private string AskRequired(string prompt, string warning)
+    {
+        return AskUntil(prompt, answer => !string.IsNullOrWhiteSpace(answer), warning);
+    }
+
+    private static bool IsValidVhost(string answer)
+    {
+        return answer.Length == 0 || !string.IsNullOrWhiteSpace(answer);
     }
 }
